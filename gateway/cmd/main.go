@@ -63,12 +63,16 @@ func main() {
 	}, registry)
 
 	logicCluster := clusters.MustGet(api.GroupLogic, btrpc.RoundRobin())
+	matchCluster := clusters.MustGet(api.GroupMatch, btrpc.RoundRobin())
+	matchApi := api.NewMatchApiClient(matchCluster)
+	sessionMgr.OnUnbind(module.NewMatchDisconnectHandler(matchApi).OnUnbind)
 
 	router.RegisterModules(
 		module.NewLoginModule(api.NewUserApiClient(logicCluster), sessionMgr, onlineService, kickService),
 		module.NewItemModule(api.NewItemApiClient(logicCluster)),
 		module.NewShopModule(api.NewShopApiClient(logicCluster)),
 		module.NewGmModule(api.NewGmApiClient(logicCluster)),
+		module.NewMatchModule(matchApi),
 	)
 	if err := onlineService.Start(); err != nil {
 		clusters.Close()

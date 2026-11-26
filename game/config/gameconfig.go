@@ -69,7 +69,7 @@ func Load() {
 	if cfg.NodeId <= 0 || cfg.Role == "" {
 		panic("nodeId and role are required")
 	}
-	if cfg.Role == "logic" && cfg.Redis.Addr == "" {
+	if cfg.Redis.Addr == "" {
 		panic("redis addr is required")
 	}
 	Game = cfg

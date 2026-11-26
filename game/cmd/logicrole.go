@@ -5,10 +5,7 @@ import (
 	"gobattle/common/api"
 	"gobattle/common/redis"
 	"gobattle/common/redis/sessionstore"
-	"gobattle/framework/btconfig"
 	"gobattle/framework/btlog"
-	"gobattle/framework/btnet"
-	"gobattle/framework/btrouter"
 	"gobattle/framework/btrpc"
 	"gobattle/game/config"
 	"gobattle/game/module"
@@ -36,8 +33,7 @@ func setupLogic(a *app) {
 	}
 	pingCancel()
 	a.onStop(func(ctx context.Context) { redisClient.Close() })
-	dsRouter := btrouter.NewRouterHandler(btrouter.JSONCodec{})
-	pushService := service.NewPushService(dsRouter, sessionstore.NewOnlineReader(redisClient))
+	pushService := service.NewPushService(nil, sessionstore.NewOnlineReader(redisClient))
 	userService := service.NewUserService(db, a.idNode, queryTimeout)
 	itemService := service.NewItemService(db, pushService, a.idNode, queryTimeout, a.tplMgr)
 	shopService := service.NewShopService(db, a.tplMgr, itemService, a.idNode, queryTimeout)
@@ -47,13 +43,6 @@ func setupLogic(a *app) {
 	btrpc.Register[api.ShopApi](a.rpcServer, module.NewShopApiModule(shopService))
 	btrpc.Register[api.GmApi](a.rpcServer, module.NewGmApiModule(itemService))
 
-	if cfg.DsEnable {
-		dsServer := newDsServer(cfg.DsServer, dsRouter, service.NewDsService())
-		if err := dsServer.Server.Start(); err != nil {
-			panic(err)
-		}
-		a.onStop(func(ctx context.Context) { dsServer.Shutdown(ctx) })
-	}
 	btlog.Ins().Info("logicSetup", "queryTimeout", queryTimeout.String())
 }
 
@@ -69,20 +58,4 @@ func openDB(c config.DBConfig) *repository.DB {
 		panic(err)
 	}
 	return db
-}
-
-func newDsServer(c btconfig.ServerConfig, router *btrouter.RouterHandler, dsService *service.DsService) *btnet.ServerGroup {
-	router.AddInterceptor(btrouter.SlowLog(50 * time.Millisecond))
-	router.RegisterModules(module.NewDsModule(dsService))
-
-	worker := btnet.NewEventLoopGroup("ds-worker", c.IOLoops())
-	biz := btnet.NewEventLoopGroup("ds-biz", c.BizLoops())
-	s := btnet.NewServer(c.Options(), worker)
-	connHandler := module.NewDsConnHandler(dsService)
-	s.SetPipelineInitializer(func(p *btnet.Pipeline) {
-		p.AddLast(btrouter.NewEnvelopeCodec())
-		p.AddLastGroup(biz, connHandler)
-		p.AddLastGroup(biz, router)
-	})
-	return &btnet.ServerGroup{Name: "ds", Server: s, Groups: []*btnet.EventLoopGroup{worker, biz}}
 }

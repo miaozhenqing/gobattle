@@ -2,10 +2,12 @@ package service
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"gobattle/common/protocol"
+	"gobattle/common/redis/sessionstore"
 	"gobattle/framework/btlog"
-	"gobattle/framework/btsession"
+	"gobattle/framework/btrpc"
 	"gobattle/game/tpl"
 	"gobattle/game/util/timeutil"
 	"maps"
@@ -31,11 +33,8 @@ type matchPlayer struct {
 	matchScore int
 	poolKey    matchPoolKey
 	joinTime   time.Time
-	session    *btsession.Session
-}
-
-func (p *matchPlayer) offline() bool {
-	return p.session.Conn().IsClosed()
+	sessionId  string
+	version    int64
 }
 
 type matchGroup struct {
@@ -46,6 +45,7 @@ type matchGroup struct {
 type MatchService struct {
 	battleService *BattleService
 	pushService   *PushService
+	onlineReader  *sessionstore.OnlineReader
 	tplMgr        *tpl.TplManager
 
 	mu                  sync.Mutex
@@ -55,16 +55,16 @@ type MatchService struct {
 	tick *tickLoop
 }
 
-func NewMatchService(battleService *BattleService, pushService *PushService, sessionMgr *btsession.Manager, tplMgr *tpl.TplManager) *MatchService {
+func NewMatchService(battleService *BattleService, pushService *PushService, onlineReader *sessionstore.OnlineReader, tplMgr *tpl.TplManager) *MatchService {
 	s := &MatchService{
 		battleService:       battleService,
 		pushService:         pushService,
+		onlineReader:        onlineReader,
 		tplMgr:              tplMgr,
 		matchPools:          make(map[matchPoolKey]map[int64]*matchPlayer),
 		matchPlayerByUserId: make(map[int64]*matchPlayer),
 	}
 	s.tick = newTickLoop("match", matchTickInterval, s.matchTick)
-	sessionMgr.OnUnbind(s.onDisconnect)
 	return s
 }
 
@@ -76,29 +76,40 @@ func (s *MatchService) Stop() {
 	s.tick.stop()
 }
 
-func (s *MatchService) Join(session *btsession.Session, gameMode, mapId int) error {
+func (s *MatchService) Join(ctx context.Context, userId int64, sessionId string, version int64, gameMode, mapId int) error {
 	if modeTpl, ok := s.tplMgr.GetMatchModeTpl(gameMode); !ok || !modeTpl.HasMap(mapId) {
 		return protocol.CodeMatchInvalidParam
 	}
-	if s.battleService.GetUserBattle(session.UserId()) != nil {
+	if userId <= 0 || sessionId == "" || version <= 0 || btrpc.GetRequestMeta(ctx).PeerType != "gateway" {
+		return protocol.CodeNotLogin
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	current, exists, err := s.onlineReader.GetOnline(checkCtx, userId)
+	cancel()
+	if err != nil {
+		return protocol.CodeLoginUnavailable
+	}
+	if !exists || current.SessionId != sessionId || current.Version != version || current.GatewayId != btrpc.GetRequestMeta(ctx).PeerId {
+		return protocol.CodeNotLogin
+	}
+	if s.battleService.GetUserBattle(userId) != nil {
 		return protocol.CodeBattleAlreadyIn
 	}
 	p := &matchPlayer{
-		userId:     session.UserId(),
+		userId:     userId,
 		matchScore: defaultMatchScore,
 		poolKey:    matchPoolKey{gameMode: gameMode, mapId: mapId},
 		joinTime:   timeutil.Now(),
-		session:    session,
+		sessionId:  sessionId,
+		version:    version,
 	}
 
 	s.mu.Lock()
-	if old := s.matchPlayerByUserId[p.userId]; old != nil {
-		// 已在匹配中
-		if !old.offline() {
+	if old := s.matchPlayerByUserId[userId]; old != nil {
+		if old.version >= version {
 			s.mu.Unlock()
 			return protocol.CodeMatchAlreadyIn
 		}
-		// 旧连接已关闭但断线回调还没执行
 		s.removeFromPoolLocked(old)
 	}
 	s.addToPoolLocked(p)
@@ -108,11 +119,11 @@ func (s *MatchService) Join(session *btsession.Session, gameMode, mapId int) err
 	return nil
 }
 
-func (s *MatchService) Cancel(session *btsession.Session) error {
+func (s *MatchService) Cancel(userId int64, sessionId string, version int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := s.matchPlayerByUserId[session.UserId()]
-	if p == nil || p.session != session {
+	p := s.matchPlayerByUserId[userId]
+	if p == nil || p.sessionId != sessionId || p.version != version {
 		return protocol.CodeMatchNotIn
 	}
 	s.removeFromPoolLocked(p)
@@ -120,22 +131,49 @@ func (s *MatchService) Cancel(session *btsession.Session) error {
 	return nil
 }
 
-func (s *MatchService) onDisconnect(session *btsession.Session) {
+func (s *MatchService) Disconnect(userId int64, sessionId string, version int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := s.matchPlayerByUserId[session.UserId()]
-	if p == nil || p.session != session {
+	p := s.matchPlayerByUserId[userId]
+	if p == nil || p.sessionId != sessionId || p.version != version {
 		return
 	}
 	s.removeFromPoolLocked(p)
-	btlog.Ins().Info("matchRemoveOnDisconnect", "userId", p.userId, "connId", session.Conn().GetId())
+	btlog.Ins().Info("matchRemoveOnDisconnect", "userId", p.userId)
 }
 
 // 按入池先后为每人挑分数最近的人，凑够开局；等待超时的有多少人就带多少人开局
 func (s *MatchService) matchTick() {
-	now := timeutil.Now()
-
 	s.mu.Lock()
+	userIds := make([]int64, 0, len(s.matchPlayerByUserId))
+	players := make(map[int64]*matchPlayer, len(s.matchPlayerByUserId))
+	for userId, p := range s.matchPlayerByUserId {
+		userIds = append(userIds, userId)
+		players[userId] = p
+	}
+	s.mu.Unlock()
+	checkCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	onlineByUser, err := s.onlineReader.GetOnlineBatch(checkCtx, userIds)
+	cancel()
+	if err != nil {
+		btlog.Ins().Warn("matchOnlineCheckError", "err", err)
+		return
+	}
+	if len(userIds) == 0 {
+		return
+	}
+
+	now := timeutil.Now()
+	s.mu.Lock()
+	for userId, p := range players {
+		if s.matchPlayerByUserId[userId] != p {
+			continue
+		}
+		online, ok := onlineByUser[userId]
+		if !ok || online.SessionId != p.sessionId || online.Version != p.version {
+			s.removeFromPoolLocked(p)
+		}
+	}
 	var matchedGroups []*matchGroup
 	for poolKey, pool := range s.matchPools {
 		modeTpl, _ := s.tplMgr.GetMatchModeTpl(poolKey.gameMode)
@@ -165,7 +203,7 @@ func (s *MatchService) matchTick() {
 func (s *MatchService) pickOpponentsLocked(p *matchPlayer, need int, force bool) []*matchPlayer {
 	candidates := make([]*matchPlayer, 0, len(s.matchPools[p.poolKey]))
 	for _, c := range s.matchPools[p.poolKey] {
-		if c.userId != p.userId && !c.offline() {
+		if c.userId != p.userId {
 			candidates = append(candidates, c)
 		}
 	}
