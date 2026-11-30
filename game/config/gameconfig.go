@@ -24,7 +24,7 @@ type GameConfig struct {
 	DsEnable         bool                  `json:"dsEnable"`
 	DsServer         btconfig.ServerConfig `json:"dsServer"`
 	Zk               btconfig.ZkConfig     `json:"zk"`
-	Redis            commonredis.Config    `json:"redis"`
+	Redis            commonredis.Config    `json:"-"`
 	DB               DBConfig              `json:"db"`
 }
 
@@ -43,6 +43,7 @@ type DBConfig struct {
 
 func Load() {
 	path := flag.String("config", "game/game.json", "config file")
+	redisPath := flag.String("redisConfig", "common/redis/redis.json", "redis config file")
 	role := flag.String("role", "", "override role")
 	nodeId := flag.Int64("nodeId", 0, "override nodeId")
 	port := flag.Int("port", 0, "override rpc.tcpPort")
@@ -52,6 +53,9 @@ func Load() {
 	cfg := &GameConfig{TplDir: "game/tpl/json", CallTimeout: btconfig.Duration(3 * time.Second), RpcMaxPacketSize: 65536}
 	if err := btconfig.LoadJSON(*path, cfg); err != nil {
 		panic(fmt.Sprintf("load config %s: %v", *path, err))
+	}
+	if err := btconfig.LoadJSON(*redisPath, &cfg.Redis); err != nil {
+		panic(fmt.Sprintf("load redis config %s: %v", *redisPath, err))
 	}
 	if *nodeId > 0 {
 		cfg.NodeId = *nodeId

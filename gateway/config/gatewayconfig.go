@@ -14,7 +14,7 @@ type GatewayConfig struct {
 	NodeId            int64                 `json:"nodeId"`
 	Server            btconfig.ServerConfig `json:"server"`
 	Zk                btconfig.ZkConfig     `json:"zk"`
-	Redis             commonredis.Config    `json:"redis"`
+	Redis             commonredis.Config    `json:"-"`
 	SessionTTL        btconfig.Duration     `json:"sessionTTL"`
 	ReconcileInterval btconfig.Duration     `json:"reconcileInterval"`
 	CallTimeout       btconfig.Duration     `json:"callTimeout"`
@@ -23,6 +23,7 @@ type GatewayConfig struct {
 
 func Load() {
 	path := flag.String("config", "gateway/gateway.json", "config file")
+	redisPath := flag.String("redisConfig", "common/redis/redis.json", "redis config file")
 	nodeId := flag.Int64("nodeId", 0, "override nodeId")
 	port := flag.Int("port", 0, "override server.tcpPort")
 	flag.Parse()
@@ -35,6 +36,9 @@ func Load() {
 	}
 	if err := btconfig.LoadJSON(*path, cfg); err != nil {
 		panic(fmt.Sprintf("load config %s: %v", *path, err))
+	}
+	if err := btconfig.LoadJSON(*redisPath, &cfg.Redis); err != nil {
+		panic(fmt.Sprintf("load redis config %s: %v", *redisPath, err))
 	}
 	if *nodeId > 0 {
 		cfg.NodeId = *nodeId

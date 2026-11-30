@@ -2,13 +2,14 @@ package service
 
 import (
 	"context"
-	"errors"
 	"gobattle/common/protocol"
 	"gobattle/game/domain"
 	"gobattle/game/model"
 	"gobattle/game/repository"
 	"gobattle/game/tpl"
 	"gobattle/game/util/timeutil"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bwmarrin/snowflake"
@@ -32,7 +33,7 @@ func (s *ShopService) Buy(ctx context.Context, userId int64, shopId int) (*domai
 	if !ok {
 		return nil, protocol.CodeCommonInvalidParam
 	}
-	costs, adds, err := parseCostAndReward(shopTpl)
+	costs, adds, err := s.parseCostAndReward(shopTpl)
 	if err != nil {
 		return nil, err
 	}
@@ -40,6 +41,9 @@ func (s *ShopService) Buy(ctx context.Context, userId int64, shopId int) (*domai
 	ctx, cancel := context.WithTimeout(ctx, s.queryTimeout)
 	defer cancel()
 	res, err := repository.Transact(ctx, s.db, func(ctx context.Context, store *repository.TxStore) (*domain.ShopPurchase, error) {
+		if err := lockUser(ctx, store, userId); err != nil {
+			return nil, err
+		}
 		now := timeutil.Now().UnixMilli()
 		shop, err := s.getUserShopOrInsert(ctx, store, userId, shopTpl, now)
 		if err != nil {
@@ -112,7 +116,49 @@ func refresh(shop *model.UserShop, shopTpl *tpl.ShopTpl) {
 	}
 }
 
-func parseCostAndReward(shopTpl *tpl.ShopTpl) (costs, adds []domain.ItemAmount, err error) {
-	//todo
-	return nil, nil, errors.New("parseCostAndReward not implemented")
+func (s *ShopService) parseCostAndReward(shopTpl *tpl.ShopTpl) (costs, adds []domain.ItemAmount, err error) {
+	costs, err = s.parseShopItems(shopTpl.Cost, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	adds, err = s.parseShopItems(shopTpl.Reward, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(adds) == 0 {
+		return nil, nil, protocol.CodeCommonInvalidParam
+	}
+	return costs, adds, nil
+}
+
+func (s *ShopService) parseShopItems(value string, isCost bool) ([]domain.ItemAmount, error) {
+	if value == "" {
+		return nil, nil
+	}
+	entries := strings.Split(value, ";")
+	items := make([]domain.ItemAmount, 0, len(entries))
+	for _, entry := range entries {
+		fields := strings.Split(entry, ",")
+		if len(fields) != 3 {
+			return nil, protocol.CodeCommonInvalidParam
+		}
+		category, err1 := strconv.Atoi(strings.TrimSpace(fields[0]))
+		itemId, err2 := strconv.Atoi(strings.TrimSpace(fields[1]))
+		count, err3 := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
+		if err1 != nil || err2 != nil || err3 != nil || count <= 0 {
+			return nil, protocol.CodeCommonInvalidParam
+		}
+		itemTpl, ok := s.tplMgr.GetItemTpl(itemId)
+		if !ok || itemTpl.Category != domain.ItemCategory(category) {
+			return nil, protocol.CodeCommonInvalidParam
+		}
+		if isCost {
+			def, ok := domain.GetItemCategoryDef(itemTpl.Category)
+			if !ok || !def.Stackable {
+				return nil, protocol.CodeCommonInvalidParam
+			}
+		}
+		items = append(items, domain.ItemAmount{ItemKey: domain.ItemKey{Category: itemTpl.Category, ItemId: itemId}, Count: count})
+	}
+	return items, nil
 }

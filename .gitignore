@@ -2,3 +2,4 @@
 /gobattle.iml
 /game/game.json
 /gateway/gateway.json
+/common/redis/redis.json

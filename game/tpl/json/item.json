@@ -1,4 +1,5 @@
 [
   {"id": 10001, "category": 1, "name": "金币"},
+  {"id": 10002, "category": 1, "name": "测试代币"},
   {"id": 20001, "category": 2, "name": "ak47"}
 ]
