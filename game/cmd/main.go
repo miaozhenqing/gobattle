@@ -1,8 +1,12 @@
 package main
 
 import (
+	"github.com/google/gops/agent"
 	"gobattle/common/api"
 	"gobattle/game/config"
+	"log"
+	"net/http"
+	_ "net/http/pprof"
 )
 
 var roleSetups = map[string]func(a *app){
@@ -11,6 +15,10 @@ var roleSetups = map[string]func(a *app){
 }
 
 func main() {
+
+	startGops()
+	startPprof()
+
 	config.Load()
 	cfg := config.Game
 	setup, ok := roleSetups[cfg.Role]
@@ -20,4 +28,19 @@ func main() {
 	app := newApp(cfg)
 	setup(app)
 	app.run()
+}
+
+func startGops() {
+	if err := agent.Listen(agent.Options{}); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func startPprof() {
+	go func() {
+		err := http.ListenAndServe("127.0.0.1:6060", nil)
+		if err != nil {
+			panic(err)
+		}
+	}()
 }
