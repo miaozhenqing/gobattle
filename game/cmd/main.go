@@ -16,11 +16,12 @@ var roleSetups = map[string]func(a *app){
 
 func main() {
 
-	startGops()
-	startPprof()
-
 	config.Load()
 	cfg := config.Game
+
+	startGops()
+	startPprof(cfg.Role)
+
 	setup, ok := roleSetups[cfg.Role]
 	if !ok {
 		panic("unknown role: " + cfg.Role)
@@ -36,7 +37,10 @@ func startGops() {
 	}
 }
 
-func startPprof() {
+func startPprof(role string) {
+	if role != api.GroupLogic {
+		return
+	}
 	go func() {
 		err := http.ListenAndServe("127.0.0.1:6060", nil)
 		if err != nil {

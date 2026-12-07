@@ -33,8 +33,9 @@ const (
 var matchMu sync.Mutex
 
 type startRequest struct {
-	ClientCount       int `json:"clientCount"`
-	RequestIntervalMs int `json:"requestIntervalMs"`
+	ClientCount       int             `json:"clientCount"`
+	RequestIntervalMs int             `json:"requestIntervalMs"`
+	Fault             json.RawMessage `json:"fault,omitempty"`
 }
 
 type testRunner struct {
@@ -98,7 +99,7 @@ func (r *testRunner) start(w http.ResponseWriter, req *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	r.mu.Unlock()
-	go r.run(ctx, params.ClientCount, interval)
+	go r.run(ctx, params.ClientCount, interval, params.Fault)
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = fmt.Fprintln(w, "started")
 }
@@ -126,8 +127,37 @@ func (r *testRunner) cancelRun() bool {
 	return true
 }
 
-func (r *testRunner) run(ctx context.Context, count int, interval time.Duration) {
+func (r *testRunner) run(ctx context.Context, count int, interval time.Duration, fault json.RawMessage) {
 	var wg sync.WaitGroup
+	var faultOnce sync.Once
+	var faultClient *btrouter.Client
+	triggerFault := func(client *btrouter.Client) {
+		if len(fault) == 0 || string(fault) == "null" {
+			return
+		}
+		faultOnce.Do(func() {
+			if err := execGM(ctx, client, "GMFaultStart", string(fault)); err != nil {
+				btlog.Ins().Error("faultStartFailed", "err", err)
+				return
+			}
+			faultClient = client
+			btlog.Ins().Info("faultStartSuccess", "fault", string(fault))
+		})
+	}
+	stopDone := make(chan struct{})
+	go func() {
+		defer close(stopDone)
+		<-ctx.Done()
+		faultOnce.Do(func() {})
+		client := faultClient
+		if client != nil {
+			stopCtx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+			defer cancel()
+			if err := execGM(stopCtx, client, "GMFaultStop", ""); err != nil {
+				btlog.Ins().Error("faultStopFailed", "err", err)
+			}
+		}
+	}()
 	for i := 0; i < count; i++ {
 		wg.Add(1)
 		go func(i int) {
@@ -137,7 +167,7 @@ func (r *testRunner) run(ctx context.Context, count int, interval time.Duration)
 				return
 			}
 			for ctx.Err() == nil {
-				if err := runClient(ctx, r.addr, name, interval); err != nil && ctx.Err() == nil {
+				if err := runClient(ctx, r.addr, name, interval, triggerFault, stopDone); err != nil && ctx.Err() == nil {
 					btlog.Ins().Error("clientFailed", "username", name, "err", err)
 				}
 				if err := wait(ctx, interval); err != nil {
@@ -147,26 +177,33 @@ func (r *testRunner) run(ctx context.Context, count int, interval time.Duration)
 		}(i)
 	}
 	wg.Wait()
+	<-stopDone
 	r.mu.Lock()
 	r.cancel = nil
 	r.mu.Unlock()
 	btlog.Ins().Info("testClientStopped")
 }
 
-func runClient(ctx context.Context, addr, username string, interval time.Duration) error {
+func runClient(ctx context.Context, addr, username string, interval time.Duration, triggerFault func(*btrouter.Client), stopDone <-chan struct{}) error {
 	client, err := btrouter.Dial(addr, 4096, btrouter.JSONCodec{}, func(msgId uint32, data []byte) {
 		btlog.Ins().Info("clientPush", "username", username, "msgId", msgId, "data", string(data))
 	})
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}
-	defer client.Close()
+	defer func() {
+		if ctx.Err() != nil {
+			<-stopDone
+		}
+		client.Close()
+	}()
 	login, err := call[protocol.LoginResp](ctx, client, protocol.MsgLogin, &protocol.LoginReq{Username: username})
 	if err != nil {
 		return fmt.Errorf("login: %w", err)
 	}
 	btlog.Ins().Info("clientLogin", "username", username, "userId", login.UserId)
 	go heartbeats(ctx, client, login.UserId)
+	triggerFault(client)
 	for ctx.Err() == nil {
 		if err := simulateCycle(ctx, client, login.UserId, interval); err != nil {
 			return err
@@ -305,6 +342,17 @@ func pause(ctx context.Context, duration time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+func execGM(ctx context.Context, client *btrouter.Client, name, args string) error {
+	resp, err := call[protocol.GMResp](ctx, client, protocol.MsgGM, &protocol.GMReq{Name: name, Args: args})
+	if err != nil {
+		return err
+	}
+	if resp.Msg != "ok" {
+		return fmt.Errorf("%s: %s", name, resp.Msg)
+	}
+	return nil
 }
 
 func call[Resp any](ctx context.Context, client *btrouter.Client, msgId uint32, req any) (*Resp, error) {

@@ -23,9 +23,10 @@ type ItemService struct {
 	idNode       *snowflake.Node
 	queryTimeout time.Duration
 	tplMgr       *tpl.TplManager
+	faultService *FaultService
 }
 
-func NewItemService(db *repository.DB, pushService *PushService, idNode *snowflake.Node, queryTimeout time.Duration, tplMgr *tpl.TplManager) *ItemService {
+func NewItemService(db *repository.DB, pushService *PushService, idNode *snowflake.Node, queryTimeout time.Duration, tplMgr *tpl.TplManager, faultService *FaultService) *ItemService {
 
 	for _, def := range domain.ItemCategoryDefs() {
 		_, hasStack := item.GetStackHandler(def.Category)
@@ -34,7 +35,7 @@ func NewItemService(db *repository.DB, pushService *PushService, idNode *snowfla
 			panic(fmt.Sprintf("item category %d handler not match stackable:%v", def.Category, def.Stackable))
 		}
 	}
-	return &ItemService{db: db, pushService: pushService, idNode: idNode, queryTimeout: queryTimeout, tplMgr: tplMgr}
+	return &ItemService{db: db, pushService: pushService, idNode: idNode, queryTimeout: queryTimeout, tplMgr: tplMgr, faultService: faultService}
 }
 
 // 仓库道具列表
@@ -42,6 +43,9 @@ func (s *ItemService) List(ctx context.Context, userId int64) ([]*domain.Item, e
 	ctx, cancel := context.WithTimeout(ctx, s.queryTimeout)
 	defer cancel()
 	items, err := repository.Transact(ctx, s.db, func(ctx context.Context, store *repository.TxStore) ([]*domain.Item, error) {
+		if err := s.faultService.BeforeItemList(ctx, store); err != nil {
+			return nil, err
+		}
 		var items []*domain.Item
 		//todo 优化查询
 		for _, def := range domain.ItemCategoryDefs() {
