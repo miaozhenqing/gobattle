@@ -1,12 +1,10 @@
 package config
 
 import (
-	_ "encoding/json"
 	"flag"
 	"fmt"
 	commonredis "gobattle/common/redis"
 	"gobattle/framework/btconfig"
-	_ "os"
 	"strconv"
 	"time"
 )
@@ -14,47 +12,46 @@ import (
 var Game *GameConfig
 
 type GameConfig struct {
-	NodeId           int64                 `json:"nodeId"`
-	Role             string                `json:"role"`
-	AdvertiseHost    string                `json:"advertiseHost"`
-	TplDir           string                `json:"tplDir"`
-	Rpc              btconfig.ServerConfig `json:"rpc"`
-	CallTimeout      btconfig.Duration     `json:"callTimeout"`
-	RpcMaxPacketSize int                   `json:"rpcMaxPacketSize"`
-	DsEnable         bool                  `json:"dsEnable"`
-	DsServer         btconfig.ServerConfig `json:"dsServer"`
-	Zk               btconfig.ZkConfig     `json:"zk"`
-	Redis            commonredis.Config    `json:"-"`
-	DB               DBConfig              `json:"db"`
+	NodeId           int64                 `yaml:"nodeId"`
+	Role             string                `yaml:"role"`
+	AdvertiseHost    string                `yaml:"advertiseHost"`
+	Rpc              btconfig.ServerConfig `yaml:"rpc"`
+	CallTimeout      btconfig.Duration     `yaml:"callTimeout"`
+	RpcMaxPacketSize int                   `yaml:"rpcMaxPacketSize"`
+	DsEnable         bool                  `yaml:"dsEnable"`
+	DsServer         btconfig.ServerConfig `yaml:"dsServer"`
+	Zk               btconfig.ZkConfig     `yaml:"zk"`
+	Redis            commonredis.Config    `yaml:"-"`
+	DB               DBConfig              `yaml:"db"`
 }
 
 type DBConfig struct {
-	Host            string            `json:"host"`
-	Port            int               `json:"port"`
-	User            string            `json:"user"`
-	Password        string            `json:"password"`
-	Database        string            `json:"database"`
-	MaxOpenConns    int               `json:"maxOpenConns"`
-	MaxIdleConns    int               `json:"maxIdleConns"`
-	ConnMaxLifetime btconfig.Duration `json:"connMaxLifetime"`
-	ConnMaxIdleTime btconfig.Duration `json:"connMaxIdleTime"`
-	QueryTimeout    btconfig.Duration `json:"queryTimeout"`
+	Host            string            `yaml:"host"`
+	Port            int               `yaml:"port"`
+	User            string            `yaml:"user"`
+	Password        string            `yaml:"password"`
+	Database        string            `yaml:"database"`
+	MaxOpenConns    int               `yaml:"maxOpenConns"`
+	MaxIdleConns    int               `yaml:"maxIdleConns"`
+	ConnMaxLifetime btconfig.Duration `yaml:"connMaxLifetime"`
+	ConnMaxIdleTime btconfig.Duration `yaml:"connMaxIdleTime"`
+	QueryTimeout    btconfig.Duration `yaml:"queryTimeout"`
 }
 
 func Load() {
-	path := flag.String("config", "game/game.json", "config file")
-	redisPath := flag.String("redisConfig", "common/redis/redis.json", "redis config file")
+	path := flag.String("config", "game/game.yml", "config file")
+	redisPath := flag.String("redisConfig", "common/redis/redis.yml", "redis config file")
 	role := flag.String("role", "", "override role")
 	nodeId := flag.Int64("nodeId", 0, "override nodeId")
 	port := flag.Int("port", 0, "override rpc.tcpPort")
 	advertiseHost := flag.String("advertiseHost", "", "override advertiseHost")
 	flag.Parse()
 
-	cfg := &GameConfig{TplDir: "game/tpl/json", CallTimeout: btconfig.Duration(3 * time.Second), RpcMaxPacketSize: 65536}
-	if err := btconfig.LoadJSON(*path, cfg); err != nil {
+	cfg := &GameConfig{CallTimeout: btconfig.Duration(3 * time.Second), RpcMaxPacketSize: 65536}
+	if err := btconfig.LoadYAML(*path, cfg); err != nil {
 		panic(fmt.Sprintf("load config %s: %v", *path, err))
 	}
-	if err := btconfig.LoadJSON(*redisPath, &cfg.Redis); err != nil {
+	if err := btconfig.LoadYAML(*redisPath, &cfg.Redis); err != nil {
 		panic(fmt.Sprintf("load redis config %s: %v", *redisPath, err))
 	}
 	if *nodeId > 0 {

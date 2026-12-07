@@ -1,21 +1,22 @@
 package btconfig
 
 import (
-	"bytes"
-	"encoding/json"
-	"gobattle/framework/btnet"
 	"os"
 	"runtime"
 	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"gobattle/framework/btnet"
 )
 
 type Duration time.Duration
 
 func (d Duration) Duration() time.Duration { return time.Duration(d) }
 
-func (d *Duration) UnmarshalJSON(b []byte) error {
+func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 	var s string
-	if err := json.Unmarshal(b, &s); err != nil {
+	if err := value.Decode(&s); err != nil {
 		return err
 	}
 	v, err := time.ParseDuration(s)
@@ -26,27 +27,28 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-func LoadJSON(path string, v any) error {
-	b, err := os.ReadFile(path)
+func LoadYAML(path string, v any) error {
+	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
+	defer f.Close()
+	dec := yaml.NewDecoder(f)
+	dec.KnownFields(true)
 	return dec.Decode(v)
 }
 
 type ServerConfig struct {
-	Name          string    `json:"name"`
-	Host          string    `json:"host"`
-	TcpPort       int       `json:"tcpPort"`
-	MaxPacketSize int       `json:"maxPacketSize"`
-	MaxConn       int       `json:"maxConn"`
-	WriteTimeout  Duration  `json:"writeTimeout"`
-	SendQueueSize int       `json:"sendQueueSize"`
-	IdleTimeout   *Duration `json:"idleTimeout"`
-	IOLoopSize    int       `json:"ioLoopSize"`
-	BizLoopSize   int       `json:"bizLoopSize"`
+	Name          string    `yaml:"name"`
+	Host          string    `yaml:"host"`
+	TcpPort       int       `yaml:"tcpPort"`
+	MaxPacketSize int       `yaml:"maxPacketSize"`
+	MaxConn       int       `yaml:"maxConn"`
+	WriteTimeout  Duration  `yaml:"writeTimeout"`
+	SendQueueSize int       `yaml:"sendQueueSize"`
+	IdleTimeout   *Duration `yaml:"idleTimeout"`
+	IOLoopSize    int       `yaml:"ioLoopSize"`
+	BizLoopSize   int       `yaml:"bizLoopSize"`
 }
 
 func (c *ServerConfig) Options() btnet.Options {
@@ -93,7 +95,7 @@ func (c *ServerConfig) BizLoops() int {
 }
 
 type ZkConfig struct {
-	Addrs          []string `json:"addrs"`
-	Root           string   `json:"root"`
-	SessionTimeout Duration `json:"sessionTimeout"`
+	Addrs          []string `yaml:"addrs"`
+	Root           string   `yaml:"root"`
+	SessionTimeout Duration `yaml:"sessionTimeout"`
 }

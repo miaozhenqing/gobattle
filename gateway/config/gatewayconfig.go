@@ -11,19 +11,19 @@ import (
 var Gateway *GatewayConfig
 
 type GatewayConfig struct {
-	NodeId            int64                 `json:"nodeId"`
-	Server            btconfig.ServerConfig `json:"server"`
-	Zk                btconfig.ZkConfig     `json:"zk"`
-	Redis             commonredis.Config    `json:"-"`
-	SessionTTL        btconfig.Duration     `json:"sessionTTL"`
-	ReconcileInterval btconfig.Duration     `json:"reconcileInterval"`
-	CallTimeout       btconfig.Duration     `json:"callTimeout"`
-	RpcMaxPacketSize  int                   `json:"rpcMaxPacketSize"`
+	NodeId            int64                 `yaml:"nodeId"`
+	Server            btconfig.ServerConfig `yaml:"server"`
+	Zk                btconfig.ZkConfig     `yaml:"zk"`
+	Redis             commonredis.Config    `yaml:"-"`
+	SessionTTL        btconfig.Duration     `yaml:"sessionTTL"`
+	ReconcileInterval btconfig.Duration     `yaml:"reconcileInterval"`
+	CallTimeout       btconfig.Duration     `yaml:"callTimeout"`
+	RpcMaxPacketSize  int                   `yaml:"rpcMaxPacketSize"`
 }
 
 func Load() {
-	path := flag.String("config", "gateway/gateway.json", "config file")
-	redisPath := flag.String("redisConfig", "common/redis/redis.json", "redis config file")
+	path := flag.String("config", "gateway/gateway.yml", "config file")
+	redisPath := flag.String("redisConfig", "common/redis/redis.yml", "redis config file")
 	nodeId := flag.Int64("nodeId", 0, "override nodeId")
 	port := flag.Int("port", 0, "override server.tcpPort")
 	flag.Parse()
@@ -34,10 +34,10 @@ func Load() {
 		SessionTTL:        btconfig.Duration(90 * time.Second),
 		ReconcileInterval: btconfig.Duration(20 * time.Second),
 	}
-	if err := btconfig.LoadJSON(*path, cfg); err != nil {
+	if err := btconfig.LoadYAML(*path, cfg); err != nil {
 		panic(fmt.Sprintf("load config %s: %v", *path, err))
 	}
-	if err := btconfig.LoadJSON(*redisPath, &cfg.Redis); err != nil {
+	if err := btconfig.LoadYAML(*redisPath, &cfg.Redis); err != nil {
 		panic(fmt.Sprintf("load redis config %s: %v", *redisPath, err))
 	}
 	if *nodeId > 0 {

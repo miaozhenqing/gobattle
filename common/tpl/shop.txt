@@ -1,0 +1,2 @@
+id	type	cost	reward	refresh	buyLimit
+1	1	1,10001,10	1,10002,1	0	0

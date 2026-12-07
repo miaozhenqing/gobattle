@@ -7,9 +7,9 @@ import (
 )
 
 type Config struct {
-	Addr     string `json:"addr"`
-	Password string `json:"password"`
-	DB       int    `json:"db"`
+	Addr     string `yaml:"addr"`
+	Password string `yaml:"password"`
+	DB       int    `yaml:"db"`
 }
 
 func NewClient(cfg Config) *redisclient.Client {

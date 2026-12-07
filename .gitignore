@@ -3,3 +3,6 @@
 /game/game.json
 /gateway/gateway.json
 /common/redis/redis.json
+/game/game.yml
+/gateway/gateway.yml
+/common/redis/redis.yml

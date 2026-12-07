@@ -29,7 +29,7 @@ type app struct {
 }
 
 func newApp(cfg *config.GameConfig) *app {
-	tplMgr, err := tpl.Load(cfg.TplDir)
+	tplMgr, err := tpl.Load()
 	if err != nil {
 		panic(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"gobattle/common/api"
 	commonredis "gobattle/common/redis"
 	"gobattle/common/redis/sessionstore"
+	commontpl "gobattle/common/tpl"
 	"gobattle/framework/btconfig"
 	"gobattle/framework/btlog"
 	"gobattle/framework/btnet"
@@ -22,6 +23,9 @@ import (
 )
 
 func main() {
+	if _, err := commontpl.Files.ReadDir("."); err != nil {
+		panic(err)
+	}
 	config.Load()
 	cfg := config.Gateway
 	redisClient := commonredis.NewClient(cfg.Redis)
