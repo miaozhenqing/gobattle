@@ -1,0 +1,43 @@
+nodeId: 101
+role: logic
+callTimeout: 24h
+rpcMaxPacketSize: 65536
+advertiseHost: 127.0.0.1
+rpc:
+  name: gobattle-rpc
+  host: 0.0.0.0
+  tcpPort: 9600
+  maxPacketSize: 65536
+  maxConn: 100
+  writeTimeout: 24h
+  sendQueueSize: 4096
+  idleTimeout: 0s
+  ioLoopSize: 2
+  bizLoopSize: 10
+dsEnable: false
+dsServer:
+  name: gobattle-ds
+  host: 0.0.0.0
+  tcpPort: 9529
+  maxPacketSize: 4096
+  maxConn: 1000
+  writeTimeout: 24h
+  sendQueueSize: 64
+  idleTimeout: 24h
+  ioLoopSize: 2
+  bizLoopSize: 2
+zk:
+  addrs: ["zookeeper:2181"]
+  root: /gobattle
+  sessionTimeout: 24h
+db:
+  host: mysql
+  port: 3306
+  user: root
+  password: admin
+  database: gobattle
+  maxOpenConns: 20
+  maxIdleConns: 10
+  connMaxLifetime: 0s
+  connMaxIdleTime: 30m
+  queryTimeout: 24h

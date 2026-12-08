@@ -1,0 +1,11 @@
+.git
+.claude
+.idea
+**/.env
+**/.env.*
+game/game.json
+game/game.yml
+gateway/gateway.json
+gateway/gateway.yml
+common/redis/redis.json
+common/redis/redis.yml

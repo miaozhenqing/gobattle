@@ -1,0 +1,20 @@
+nodeId: 1
+server:
+  name: gobattle-gateway
+  host: 0.0.0.0
+  tcpPort: 9528
+  maxPacketSize: 4096
+  maxConn: 12000
+  writeTimeout: 24h
+  sendQueueSize: 64
+  idleTimeout: 24h
+  ioLoopSize: 0
+  bizLoopSize: 10
+zk:
+  addrs: ["zookeeper:2181"]
+  root: /gobattle
+  sessionTimeout: 24h
+sessionTTL: 90s
+reconcileInterval: 20s
+callTimeout: 30000000s
+rpcMaxPacketSize: 65536
