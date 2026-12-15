@@ -7,6 +7,7 @@ import (
 	"gobattle/framework/btconfig"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -19,6 +20,8 @@ type RpcConfig struct {
 
 type GameConfig struct {
 	NodeId           int64                 `yaml:"nodeId"`
+	NodeIdBases      map[string]int64      `yaml:"nodeIdBases"`
+	NodeIdRangeSize  int                   `yaml:"nodeIdRangeSize"`
 	Role             string                `yaml:"role"`
 	Rpc              RpcConfig             `yaml:"rpc"`
 	CallTimeout      btconfig.Duration     `yaml:"callTimeout"`
@@ -58,8 +61,23 @@ func Load() {
 	if err := btconfig.LoadYAML(*redisPath, &cfg.Redis); err != nil {
 		panic(fmt.Sprintf("load redis config %s: %v", *redisPath, err))
 	}
+	if *role != "" {
+		cfg.Role = *role
+	}
 	if *nodeId > 0 {
 		cfg.NodeId = *nodeId
+	}
+	if podName := os.Getenv("POD_NAME"); podName != "" {
+		prefix := cfg.Role + "-"
+		if !strings.HasPrefix(podName, prefix) {
+			panic("invalid POD_NAME for role: " + podName)
+		}
+		nodeIdBase, exists := cfg.NodeIdBases[cfg.Role]
+		ordinal, err := strconv.Atoi(strings.TrimPrefix(podName, prefix))
+		if err != nil || ordinal < 0 || cfg.NodeIdRangeSize <= 0 || ordinal >= cfg.NodeIdRangeSize || !exists || nodeIdBase <= 0 {
+			panic("invalid POD_NAME or nodeIdBases: " + podName)
+		}
+		cfg.NodeId = nodeIdBase + int64(ordinal)
 	}
 	if *port > 0 {
 		cfg.Rpc.TcpPort = *port
@@ -73,9 +91,6 @@ func Load() {
 	}
 	cfg.Rpc.Host = cfg.Rpc.ExposeHost
 
-	if *role != "" {
-		cfg.Role = *role
-	}
 	if cfg.NodeId <= 0 || cfg.Role == "" {
 		panic("nodeId and role are required")
 	}

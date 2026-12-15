@@ -1,4 +1,8 @@
 nodeId: 101
+nodeIdBases:
+  logic: 201
+  match: 401
+nodeIdRangeSize: 200
 role: logic
 callTimeout: 24h
 rpcMaxPacketSize: 65536

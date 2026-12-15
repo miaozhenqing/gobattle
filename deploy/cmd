@@ -1,6 +1,15 @@
 
 
+kubectl -n ns-zq create configmap gobattle-config `
+  --from-file=game.yml=deploy/config/game.yml `
+  --from-file=gateway.yml=deploy/config/gateway.yml `
+  --from-file=redis.yml=deploy/config/redis.yml `
+  --dry-run=client -o yaml | kubectl apply -f -
+
 docker build -f game/Dockerfile -t gobattle-game:dev .
 docker build -f gateway/Dockerfile -t gobattle-gateway:dev .
+
+kubectl apply -f deploy/logic.yaml -f deploy/match.yaml -f deploy/gateway.yaml
+
 
 kubectl rollout restart deployment/gateway -n ns-zq

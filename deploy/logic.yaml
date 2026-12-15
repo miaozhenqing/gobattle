@@ -1,12 +1,29 @@
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: v1
+kind: Service
 metadata:
   name: logic
   namespace: ns-zq
 spec:
+  clusterIP: None
+  selector:
+    app: logic
+  ports:
+    - name: rpc
+      port: 9600
+      targetPort: rpc
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: logic
+  namespace: ns-zq
+spec:
+  serviceName: logic
   replicas: 1
-  strategy:
-    type: Recreate
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app: logic
@@ -27,9 +44,11 @@ spec:
             - /app/config/redis.yml
             - -role
             - logic
-            - -nodeId
-            - "101"
           env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
             - name: POD_IP
               valueFrom:
                 fieldRef:

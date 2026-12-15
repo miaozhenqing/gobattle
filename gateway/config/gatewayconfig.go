@@ -5,12 +5,17 @@ import (
 	"fmt"
 	commonredis "gobattle/common/redis"
 	"gobattle/framework/btconfig"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 )
 
 var Gateway *GatewayConfig
 
 type GatewayConfig struct {
+	NodeIdBase        int64                 `yaml:"nodeIdBase"`
+	NodeIdRangeSize   int                   `yaml:"nodeIdRangeSize"`
 	NodeId            int64                 `yaml:"nodeId"`
 	Server            btconfig.ServerConfig `yaml:"server"`
 	Zk                btconfig.ZkConfig     `yaml:"zk"`
@@ -42,6 +47,16 @@ func Load() {
 	}
 	if *nodeId > 0 {
 		cfg.NodeId = *nodeId
+	}
+	if podName := os.Getenv("POD_NAME"); podName != "" {
+		if !strings.HasPrefix(podName, "gateway-") {
+			panic("invalid POD_NAME for gateway: " + podName)
+		}
+		ordinal, err := strconv.Atoi(strings.TrimPrefix(podName, "gateway-"))
+		if err != nil || ordinal < 0 || cfg.NodeIdRangeSize <= 0 || ordinal >= cfg.NodeIdRangeSize || cfg.NodeIdBase <= 0 {
+			panic("invalid POD_NAME or nodeIdBase for gateway: " + podName)
+		}
+		cfg.NodeId = cfg.NodeIdBase + int64(ordinal)
 	}
 	if *port > 0 {
 		cfg.Server.TcpPort = *port

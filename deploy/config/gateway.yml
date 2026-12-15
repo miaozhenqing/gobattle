@@ -1,4 +1,6 @@
 nodeId: 1
+nodeIdBase: 1
+nodeIdRangeSize: 200
 server:
   name: gobattle-gateway
   host: 0.0.0.0

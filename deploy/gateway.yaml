@@ -1,12 +1,28 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-headless
+  namespace: ns-zq
+spec:
+  clusterIP: None
+  selector:
+    app: gateway
+  ports:
+    - name: client
+      port: 9528
+      targetPort: client
+      protocol: TCP
+---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: gateway
   namespace: ns-zq
 spec:
+  serviceName: gateway-headless
   replicas: 1
-  strategy:
-    type: Recreate
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app: gateway
@@ -25,6 +41,11 @@ spec:
             - /app/config/gateway.yml
             - -redisConfig
             - /app/config/redis.yml
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
           ports:
             - name: client
               containerPort: 9528

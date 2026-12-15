@@ -1,12 +1,32 @@
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: v1
+kind: Service
 metadata:
   name: match
   namespace: ns-zq
 spec:
+  clusterIP: None
+  selector:
+    app: match
+  ports:
+    - name: rpc
+      port: 9600
+      targetPort: rpc
+      protocol: TCP
+    - name: ds
+      port: 9529
+      targetPort: ds
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: match
+  namespace: ns-zq
+spec:
+  serviceName: match
   replicas: 1
-  strategy:
-    type: Recreate
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app: match
@@ -27,9 +47,11 @@ spec:
             - /app/config/redis.yml
             - -role
             - match
-            - -nodeId
-            - "102"
           env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
             - name: POD_IP
               valueFrom:
                 fieldRef:
