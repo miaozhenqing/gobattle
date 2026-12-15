@@ -7,6 +7,7 @@ import (
 	"gobattle/common/redis/sessionstore"
 	commontpl "gobattle/common/tpl"
 	"gobattle/framework/btconfig"
+	"gobattle/framework/bthealth"
 	"gobattle/framework/btlog"
 	"gobattle/framework/btnet"
 	"gobattle/framework/btregistry"
@@ -92,12 +93,19 @@ func main() {
 		registry.Close()
 		panic(err)
 	}
+	health, err := bthealth.Start()
+	if err != nil {
+		panic(err)
+	}
+	defer health.Close()
 	btlog.Ins().Info("gatewayStarted", "nodeId", cfg.NodeId, "port", cfg.Server.TcpPort,
 		"callTimeout", cfg.CallTimeout.Duration().String(), "rpcMaxPacketSize", cfg.RpcMaxPacketSize)
+	health.MarkHealthy()
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	<-sigCtx.Done()
+	health.MarkUnhealthy()
 	btlog.Ins().Info("gatewayStopping", "nodeId", cfg.NodeId)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

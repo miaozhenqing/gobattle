@@ -57,6 +57,13 @@ spec:
             - name: rpc
               containerPort: 9600
               protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 18081
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
           volumeMounts:
             - name: config
               mountPath: /app/config

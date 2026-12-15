@@ -11,5 +11,3 @@ docker build -f gateway/Dockerfile -t gobattle-gateway:dev .
 
 kubectl apply -f deploy/logic.yaml -f deploy/match.yaml -f deploy/gateway.yaml
 
-
-kubectl rollout restart deployment/gateway -n ns-zq
