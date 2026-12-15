@@ -41,7 +41,7 @@ func newApp(cfg *config.GameConfig) *app {
 	if err != nil {
 		panic(err)
 	}
-	rpcServer := btrpc.NewServer(cfg.Rpc, btrouter.JSONCodec{})
+	rpcServer := btrpc.NewServer(cfg.Rpc.ServerConfig, btrouter.JSONCodec{})
 	//目前所有模块都会被调用，所以都要放开注册
 	btrpc.RegisterBeforeBind[api.PeerApi](rpcServer, module.NewPeerApiModule(rpcServer), "Register")
 

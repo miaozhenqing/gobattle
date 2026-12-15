@@ -1,0 +1,6 @@
+
+
+docker build -f game/Dockerfile -t gobattle-game:dev .
+docker build -f gateway/Dockerfile -t gobattle-gateway:dev .
+
+kubectl rollout restart deployment/gateway -n ns-zq

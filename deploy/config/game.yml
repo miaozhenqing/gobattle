@@ -2,10 +2,8 @@ nodeId: 101
 role: logic
 callTimeout: 24h
 rpcMaxPacketSize: 65536
-advertiseHost: 127.0.0.1
 rpc:
   name: gobattle-rpc
-  host: 0.0.0.0
   tcpPort: 9600
   maxPacketSize: 65536
   maxConn: 100

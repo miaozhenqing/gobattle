@@ -206,7 +206,7 @@ func (c *Cluster) Invoke(ctx context.Context, method string, payload []byte) ([]
 
 	node, ok := c.balancer.Pick(ctx)
 	if !ok {
-		btlog.Ins().Warn("rpcClusterNoAvailableNode", "group", c.group, "rpcMethod", method, "userId", UserId(ctx))
+		btlog.Ins().Warn("rpcClusterNoAvailableNode", "group", c.group, "rpcMethod", method, "userId", UserId(ctx), "nodeSize", len(c.balancer.All(ctx)))
 		return nil, btrouter.CodeUnavailable
 	}
 	client, ok := c.getNodeClient(node.NodeId)

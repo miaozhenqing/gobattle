@@ -13,6 +13,7 @@ type Node struct {
 type Balancer interface {
 	Update(nodes []Node)
 	Pick(ctx context.Context) (Node, bool)
+	All(ctx context.Context) []Node
 }
 
 type roundRobin struct {
@@ -33,4 +34,12 @@ func (b *roundRobin) Pick(ctx context.Context) (Node, bool) {
 	}
 	n := *nodes
 	return n[b.next.Add(1)%uint64(len(n))], true
+}
+
+func (b *roundRobin) All(ctx context.Context) []Node {
+	load := b.nodes.Load()
+	if load == nil {
+		return nil
+	}
+	return *load
 }

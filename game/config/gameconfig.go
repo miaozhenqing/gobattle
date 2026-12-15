@@ -5,17 +5,22 @@ import (
 	"fmt"
 	commonredis "gobattle/common/redis"
 	"gobattle/framework/btconfig"
+	"os"
 	"strconv"
 	"time"
 )
 
 var Game *GameConfig
 
+type RpcConfig struct {
+	btconfig.ServerConfig `yaml:",inline"`
+	ExposeHost            string `yaml:"exposeHost"`
+}
+
 type GameConfig struct {
 	NodeId           int64                 `yaml:"nodeId"`
 	Role             string                `yaml:"role"`
-	AdvertiseHost    string                `yaml:"advertiseHost"`
-	Rpc              btconfig.ServerConfig `yaml:"rpc"`
+	Rpc              RpcConfig             `yaml:"rpc"`
 	CallTimeout      btconfig.Duration     `yaml:"callTimeout"`
 	RpcMaxPacketSize int                   `yaml:"rpcMaxPacketSize"`
 	DsEnable         bool                  `yaml:"dsEnable"`
@@ -44,7 +49,6 @@ func Load() {
 	role := flag.String("role", "", "override role")
 	nodeId := flag.Int64("nodeId", 0, "override nodeId")
 	port := flag.Int("port", 0, "override rpc.tcpPort")
-	advertiseHost := flag.String("advertiseHost", "", "override advertiseHost")
 	flag.Parse()
 
 	cfg := &GameConfig{CallTimeout: btconfig.Duration(3 * time.Second), RpcMaxPacketSize: 65536}
@@ -60,9 +64,14 @@ func Load() {
 	if *port > 0 {
 		cfg.Rpc.TcpPort = *port
 	}
-	if *advertiseHost != "" {
-		cfg.AdvertiseHost = *advertiseHost
+
+	if podIP := os.Getenv("POD_IP"); podIP != "" {
+		cfg.Rpc.ExposeHost = podIP
 	}
+	if cfg.Rpc.ExposeHost == "" {
+		cfg.Rpc.ExposeHost = "127.0.0.1"
+	}
+	cfg.Rpc.Host = cfg.Rpc.ExposeHost
 
 	if *role != "" {
 		cfg.Role = *role
@@ -77,9 +86,5 @@ func Load() {
 }
 
 func (c *GameConfig) RpcAddr() string {
-	host := c.AdvertiseHost
-	if host == "" {
-		host = c.Rpc.Host
-	}
-	return host + ":" + strconv.Itoa(c.Rpc.TcpPort)
+	return c.Rpc.ExposeHost + ":" + strconv.Itoa(c.Rpc.TcpPort)
 }

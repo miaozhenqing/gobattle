@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: match
+  namespace: ns-zq
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: match
+  template:
+    metadata:
+      labels:
+        app: match
+    spec:
+      containers:
+        - name: match
+          image: gobattle-game:dev
+          imagePullPolicy: Never
+          command: ["/app/game"]
+          args:
+            - -config
+            - /app/config/game.yml
+            - -redisConfig
+            - /app/config/redis.yml
+            - -role
+            - match
+            - -nodeId
+            - "102"
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          ports:
+            - name: rpc
+              containerPort: 9600
+              protocol: TCP
+            - name: ds
+              containerPort: 9529
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: gobattle-config

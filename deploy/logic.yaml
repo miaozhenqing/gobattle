@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: logic
+  namespace: ns-zq
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: logic
+  template:
+    metadata:
+      labels:
+        app: logic
+    spec:
+      containers:
+        - name: logic
+          image: gobattle-game:dev
+          imagePullPolicy: Never
+          command: ["/app/game"]
+          args:
+            - -config
+            - /app/config/game.yml
+            - -redisConfig
+            - /app/config/redis.yml
+            - -role
+            - logic
+            - -nodeId
+            - "101"
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          ports:
+            - name: rpc
+              containerPort: 9600
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: gobattle-config

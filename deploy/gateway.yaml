@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: ns-zq
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+    spec:
+      containers:
+        - name: gateway
+          image: gobattle-gateway:dev
+          imagePullPolicy: Never
+          command: ["/app/gateway"]
+          args:
+            - -config
+            - /app/config/gateway.yml
+            - -redisConfig
+            - /app/config/redis.yml
+          ports:
+            - name: client
+              containerPort: 9528
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: gobattle-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: ns-zq
+spec:
+  type: NodePort
+  selector:
+    app: gateway
+  ports:
+    - name: client
+      port: 9528
+      targetPort: client
+      nodePort: 30528
+      protocol: TCP
