@@ -35,6 +35,13 @@ spec:
         - name: gateway
           image: gobattle-gateway:dev
           imagePullPolicy: Never
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           command: ["/app/gateway"]
           args:
             - -config

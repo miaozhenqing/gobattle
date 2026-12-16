@@ -37,6 +37,13 @@ spec:
         - name: logic
           image: gobattle-game:dev
           imagePullPolicy: Never
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           command: ["/app/game"]
           args:
             - -config
