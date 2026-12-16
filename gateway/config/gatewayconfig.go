@@ -45,6 +45,9 @@ func Load() {
 	if err := btconfig.LoadYAML(*redisPath, &cfg.Redis); err != nil {
 		panic(fmt.Sprintf("load redis config %s: %v", *redisPath, err))
 	}
+	if password, ok := os.LookupEnv("REDIS_PASSWORD"); ok {
+		cfg.Redis.Password = password
+	}
 	if *nodeId > 0 {
 		cfg.NodeId = *nodeId
 	}
