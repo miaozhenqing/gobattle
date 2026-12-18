@@ -60,6 +60,7 @@ func newClusterManager(cfg *config.GameConfig, registry *btregistry.ZkRegistry) 
 		MaxPacketSize: cfg.RpcMaxPacketSize,
 		CallTimeout:   cfg.CallTimeout.Duration(),
 		Codec:         btrouter.JSONCodec{},
+		BreakerConfig: cfg.RpcBreaker,
 	}, registry)
 }
 

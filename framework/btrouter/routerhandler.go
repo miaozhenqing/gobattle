@@ -1,10 +1,12 @@
 package btrouter
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"gobattle/framework/btlog"
 	"gobattle/framework/btnet"
+	"gobattle/framework/bttrace"
 	"reflect"
 	"runtime"
 	"runtime/debug"
@@ -136,16 +138,17 @@ func (r *RouterHandler) dispatch(conn *btnet.Connection, env *Envelope) {
 		return
 	}
 
+	requestCtx := bttrace.With(conn.Context(), bttrace.New())
 	rt := r.routes[env.MsgId]
 	if rt == nil {
-		btlog.Ins().Warn("noRoute", "connId", conn.GetId(), "msgId", env.MsgId)
-		r.reply(conn, env, nil, CodeUnimplemented)
+		btlog.Ctx(requestCtx).Warn("noRoute", "connId", conn.GetId(), "msgId", env.MsgId)
+		r.reply(requestCtx, conn, env, nil, CodeUnimplemented)
 		return
 	}
 
-	ctx := &RequestContext{Context: conn.Context(), conn: conn, msgId: env.MsgId, route: rt, startAt: time.Now()}
+	ctx := &RequestContext{Context: requestCtx, conn: conn, msgId: env.MsgId, route: rt, startAt: time.Now()}
 	resp, err := r.invoke(ctx, rt, env.Payload)
-	r.reply(conn, env, resp, err)
+	r.reply(ctx, conn, env, resp, err)
 }
 
 func (r *RouterHandler) invoke(ctx *RequestContext, rt *route, payload []byte) (resp any, err error) {
@@ -166,7 +169,7 @@ func (r *RouterHandler) invoke(ctx *RequestContext, rt *route, payload []byte) (
 	for i := n - 1; i >= 0; i-- {
 		r.safeAfter(ctx, rt, r.interceptors[i], req, resp, err)
 	}
-	btlog.Ins().Debug("request", "connId", ctx.conn.GetId(), "msgId", ctx.msgId, "method", rt.method,
+	btlog.Ctx(ctx).Debug("request", "connId", ctx.conn.GetId(), "msgId", ctx.msgId, "method", rt.method,
 		"req", req, "resp", resp, "err", err, "durationMs", time.Since(ctx.startAt).Milliseconds())
 	return resp, err
 }
@@ -174,7 +177,7 @@ func (r *RouterHandler) invoke(ctx *RequestContext, rt *route, payload []byte) (
 func (r *RouterHandler) safeDecode(ctx *RequestContext, rt *route, payload []byte) (req any, err error) {
 	defer r.recoverPanic(ctx, rt, "decode", nil, &err)
 	if req, err = rt.decode(payload); err != nil {
-		btlog.Ins().Warn("decodeError", "connId", ctx.conn.GetId(), "msgId", ctx.msgId, "method", rt.method, "err", err)
+		btlog.Ctx(ctx).Warn("decodeError", "connId", ctx.conn.GetId(), "msgId", ctx.msgId, "method", rt.method, "err", err)
 		return nil, CodeInvalidArgument
 	}
 	return req, nil
@@ -201,14 +204,14 @@ func (r *RouterHandler) recoverPanic(ctx *RequestContext, rt *route, stage strin
 		if it != nil {
 			stage = fmt.Sprintf("%s(%T)", stage, it)
 		}
-		btlog.Ins().Error("handlerPanic", "stage", stage, "connId", ctx.conn.GetId(), "msgId", ctx.msgId,
+		btlog.Ctx(ctx).Error("handlerPanic", "stage", stage, "connId", ctx.conn.GetId(), "msgId", ctx.msgId,
 			"method", rt.method, "panic", p, "stack", string(debug.Stack()))
 		*err = CodeInternal
 	}
 }
 
-func (r *RouterHandler) reply(conn *btnet.Connection, req *Envelope, resp any, err error) {
-	code := r.toCode(conn, req, err)
+func (r *RouterHandler) reply(ctx context.Context, conn *btnet.Connection, req *Envelope, resp any, err error) {
+	code := r.toCode(ctx, conn, req, err)
 	if req.Seq == 0 {
 		return
 	}
@@ -217,7 +220,7 @@ func (r *RouterHandler) reply(conn *btnet.Connection, req *Envelope, resp any, e
 	if resp != nil {
 		b, mErr := r.codec.Marshal(resp)
 		if mErr != nil {
-			btlog.Ins().Error("marshalRespError", "connId", conn.GetId(), "msgId", req.MsgId, "err", mErr)
+			btlog.Ctx(ctx).Error("marshalRespError", "connId", conn.GetId(), "msgId", req.MsgId, "err", mErr)
 			out.Code = uint32(CodeInternal)
 		} else {
 			out.Payload = b
@@ -226,7 +229,7 @@ func (r *RouterHandler) reply(conn *btnet.Connection, req *Envelope, resp any, e
 	_ = conn.Write(out)
 }
 
-func (r *RouterHandler) toCode(conn *btnet.Connection, env *Envelope, err error) Code {
+func (r *RouterHandler) toCode(ctx context.Context, conn *btnet.Connection, env *Envelope, err error) Code {
 	if err == nil {
 		return CodeOK
 	}
@@ -234,11 +237,11 @@ func (r *RouterHandler) toCode(conn *btnet.Connection, env *Envelope, err error)
 	if errors.As(err, &code) {
 		// 包装过的 Code 带有上下文（如底层 DB 错误），日志打完整链，客户端只拿到 code
 		if err != error(code) {
-			btlog.Ins().Warn("codeError", "connId", conn.GetId(), "msgId", env.MsgId, "code", uint32(code), "err", err)
+			btlog.Ctx(ctx).Warn("codeError", "connId", conn.GetId(), "msgId", env.MsgId, "code", uint32(code), "err", err)
 		}
 		return code
 	}
-	btlog.Ins().Error("nonCodeError", "connId", conn.GetId(), "msgId", env.MsgId, "err", err)
+	btlog.Ctx(ctx).Error("nonCodeError", "connId", conn.GetId(), "msgId", env.MsgId, "err", err)
 	return CodeInternal
 }
 

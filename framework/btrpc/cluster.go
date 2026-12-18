@@ -3,8 +3,10 @@ package btrpc
 import (
 	"cmp"
 	"context"
+	"errors"
 	"gobattle/framework/btlog"
 	"gobattle/framework/btrouter"
+	"gobattle/framework/bttrace"
 	"slices"
 	"sync"
 	"time"
@@ -44,6 +46,7 @@ type ClusterConfig struct {
 	CallTimeout   time.Duration
 	Codec         btrouter.Codec
 	OnPush        func(p *Packet)
+	BreakerConfig BreakerConfig
 }
 
 // 集群管理，包括，服务注册发现、连接管理，rpc调用等
@@ -52,15 +55,16 @@ type Cluster struct {
 	group    string //服务分组名
 	balancer Balancer
 
-	mu      sync.Mutex
-	clients map[int64]*Client //已经建立连接并成功注册
-	nodes   map[int64]Node    //监听到的节点
-	closed  bool
+	mu       sync.Mutex
+	clients  map[int64]*Client //已经建立连接并成功注册
+	nodes    map[int64]Node    //监听到的节点
+	closed   bool
+	breakers map[int64]*breaker //熔断器
 }
 
 func NewCluster(cfg ClusterConfig, d Discovery, group string, b Balancer) (*Cluster, error) {
 	c := &Cluster{cfg: cfg, group: group, balancer: b,
-		clients: map[int64]*Client{}, nodes: map[int64]Node{}}
+		clients: map[int64]*Client{}, nodes: map[int64]Node{}, breakers: make(map[int64]*breaker)}
 	if c.cfg.Codec == nil {
 		c.cfg.Codec = btrouter.JSONCodec{}
 	}
@@ -89,6 +93,7 @@ func (c *Cluster) syncDiscoveredNodes(nodes []Node) {
 		if !exists || oldNode.Addr != newNode.Addr {
 			if client := c.clients[nodeId]; client != nil {
 				delete(c.clients, nodeId)
+				delete(c.breakers, nodeId)
 				toClose = append(toClose, client)
 			}
 		}
@@ -147,6 +152,10 @@ func (c *Cluster) connectNode(n Node) {
 		return
 	}
 	c.clients[n.NodeId] = client
+	//配置熔断
+	if c.cfg.BreakerConfig.Enable {
+		c.breakers[n.NodeId] = newBreaker(c.cfg.BreakerConfig, c.group, n.NodeId)
+	}
 	c.mu.Unlock()
 	btlog.Ins().Info("rpcClusterNodeConnected", "group", c.group, "nodeId", n.NodeId, "addr", n.Addr)
 	c.refreshBalancer()
@@ -155,6 +164,7 @@ func (c *Cluster) connectNode(n Node) {
 		c.mu.Lock()
 		if c.clients[n.NodeId] == client {
 			delete(c.clients, n.NodeId)
+			delete(c.breakers, n.NodeId)
 			delete(c.nodes, n.NodeId) //此处已加锁，直接调用 removeNodeWithLock 会死锁
 		}
 		c.mu.Unlock()
@@ -176,11 +186,11 @@ func (c *Cluster) refreshBalancer() {
 	c.balancer.Update(connected)
 }
 
-func (c *Cluster) getNodeClient(nodeId int64) (*Client, bool) {
+func (c *Cluster) getNodeClient(nodeId int64) (*Client, *breaker, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	client, ok := c.clients[nodeId]
-	return client, ok
+	return client, c.breakers[nodeId], ok
 }
 
 func (c *Cluster) hasClosed() bool {
@@ -194,7 +204,7 @@ func (c *Cluster) Codec() btrouter.Codec { return c.cfg.Codec }
 
 func (c *Cluster) Invoke(ctx context.Context, method string, payload []byte) ([]byte, error) {
 	if c.hasClosed() {
-		btlog.Ins().Warn("rpcClusterClosed", "group", c.group, "rpcMethod", method)
+		btlog.Ctx(ctx).Warn("rpcClusterClosed", "group", c.group, "rpcMethod", method)
 		return nil, btrouter.CodeUnavailable
 	}
 
@@ -204,17 +214,59 @@ func (c *Cluster) Invoke(ctx context.Context, method string, payload []byte) ([]
 		defer cancel()
 	}
 
-	node, ok := c.balancer.Pick(ctx)
-	if !ok {
-		btlog.Ins().Warn("rpcClusterNoAvailableNode", "group", c.group, "rpcMethod", method, "userId", UserId(ctx), "nodeSize", len(c.balancer.All(ctx)))
-		return nil, btrouter.CodeUnavailable
+	client, brk, probe, err := c.pickClient(ctx, method)
+	if err != nil {
+		return nil, err
 	}
-	client, ok := c.getNodeClient(node.NodeId)
-	if !ok || node.Addr != client.node.Addr {
-		btlog.Ins().Warn("rpcClusterNodeClientMissing", "group", c.group, "rpcMethod", method, "nodeId", node.NodeId, "addr", node.Addr)
-		return nil, btrouter.CodeUnavailable
+	resp, err := client.roundTrip(ctx, method, payload)
+	if brk != nil {
+		brk.Done(probe, handleCallResult(ctx, err), time.Now())
 	}
-	return client.sendRequestAndWait(ctx, method, payload)
+	if err != nil {
+		return nil, err
+	}
+	return respResult(resp)
+}
+
+func handleCallResult(ctx context.Context, err error) callResult {
+	if err != nil {
+		return callResultSuccess //响应成功就行
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return callResultIgnore
+	}
+	return callResultFailure
+}
+
+// todo balancer可能轮训可能一致性hash，当前设计需要优化
+func (c *Cluster) pickClient(ctx context.Context, method string) (*Client, *breaker, bool, error) {
+	n := len(c.balancer.All(ctx))
+	if n == 0 {
+		btlog.Ins().Warn("rpcClusterNoAvailableNode", "traceId", bttrace.Str(ctx), "group", c.group,
+			"rpcMethod", method, "userId", UserId(ctx))
+		return nil, nil, false, btrouter.CodeUnavailable
+	}
+	now := time.Now()
+	for range n {
+		node, ok := c.balancer.Pick(ctx)
+		if !ok {
+			break
+		}
+		client, brk, ok := c.getNodeClient(node.NodeId)
+		if !ok || node.Addr != client.node.Addr {
+			btlog.Ins().Warn("rpcClusterNodeClientMissing", "group", c.group, "nodeId", node.NodeId, "addr", node.Addr)
+			continue
+		}
+		if brk == nil {
+			return client, nil, false, nil // 未开启熔断
+		}
+		if allowed, probe := brk.Allow(now); allowed {
+			return client, brk, probe, nil
+		}
+	}
+	btlog.Ins().Warn("rpcClusterBreakerRejected", "traceId", bttrace.Str(ctx), "group", c.group,
+		"rpcMethod", method, "userId", UserId(ctx), "nodeSize", n)
+	return nil, nil, false, btrouter.CodeUnavailable
 }
 
 func (c *Cluster) Close() {
@@ -226,6 +278,7 @@ func (c *Cluster) Close() {
 	c.closed = true
 	clients := c.clients
 	c.clients = map[int64]*Client{}
+	c.breakers = map[int64]*breaker{}
 	c.nodes = map[int64]Node{}
 	c.balancer.Update(nil)
 	c.mu.Unlock()

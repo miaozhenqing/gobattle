@@ -34,7 +34,7 @@ func (l *rateLimit) Before(ctx *RequestContext, req any) error {
 		l.key.Set(ctx.conn, lim)
 	}
 	if !lim.Allow() {
-		btlog.Ins().Warn("rateLimited", "connId", ctx.conn.GetId(), "msgId", ctx.msgId, "method", ctx.Method())
+		btlog.Ctx(ctx).Warn("rateLimited", "connId", ctx.conn.GetId(), "msgId", ctx.msgId, "method", ctx.Method())
 		return CodeResourceExhausted
 	}
 	return nil
@@ -58,7 +58,7 @@ func (a *auth) Before(ctx *RequestContext, req any) error {
 		return nil
 	}
 	if !a.authed(ctx) {
-		btlog.Ins().Warn("unauthenticated", "connId", ctx.conn.GetId(), "msgId", ctx.msgId, "method", ctx.Method())
+		btlog.Ctx(ctx).Warn("unauthenticated", "connId", ctx.conn.GetId(), "msgId", ctx.msgId, "method", ctx.Method())
 		return CodeUnauthenticated
 	}
 	return nil
@@ -81,7 +81,7 @@ func (s *slowLog) Before(ctx *RequestContext, req any) error { return nil }
 
 func (s *slowLog) After(ctx *RequestContext, req, resp any, err error) {
 	if cost := time.Since(ctx.startAt); cost >= s.threshold {
-		btlog.Ins().Warn("slowRequest", "connId", ctx.conn.GetId(), "msgId", ctx.msgId,
+		btlog.Ctx(ctx).Warn("slowRequest", "connId", ctx.conn.GetId(), "msgId", ctx.msgId,
 			"method", ctx.Method(), "durationMs", cost.Milliseconds())
 	}
 }

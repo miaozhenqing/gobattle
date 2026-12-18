@@ -1,6 +1,8 @@
 package btlog
 
 import (
+	"context"
+	"gobattle/framework/bttrace"
 	"log/slog"
 	"os"
 )
@@ -28,6 +30,13 @@ func newHandler() slog.Handler {
 }
 
 func Ins() Logger {
+	return ins
+}
+
+func Ctx(ctx context.Context) Logger {
+	if traceId := bttrace.Id(ctx); traceId != 0 {
+		return ins.With("traceId", bttrace.Hex(traceId))
+	}
 	return ins
 }
 

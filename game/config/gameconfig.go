@@ -5,6 +5,7 @@ import (
 	"fmt"
 	commonredis "gobattle/common/redis"
 	"gobattle/framework/btconfig"
+	"gobattle/framework/btrpc"
 	"os"
 	"strconv"
 	"strings"
@@ -26,6 +27,7 @@ type GameConfig struct {
 	Rpc              RpcConfig             `yaml:"rpc"`
 	CallTimeout      btconfig.Duration     `yaml:"callTimeout"`
 	RpcMaxPacketSize int                   `yaml:"rpcMaxPacketSize"`
+	RpcBreaker       btrpc.BreakerConfig   `yaml:"rpcBreaker"`
 	DsEnable         bool                  `yaml:"dsEnable"`
 	DsServer         btconfig.ServerConfig `yaml:"dsServer"`
 	Zk               btconfig.ZkConfig     `yaml:"zk"`
@@ -54,9 +56,16 @@ func Load() {
 	port := flag.Int("port", 0, "override rpc.tcpPort")
 	flag.Parse()
 
-	cfg := &GameConfig{CallTimeout: btconfig.Duration(3 * time.Second), RpcMaxPacketSize: 65536}
+	cfg := &GameConfig{
+		CallTimeout:      btconfig.Duration(3 * time.Second),
+		RpcMaxPacketSize: 65536,
+		RpcBreaker:       btrpc.DefaultBreakerConfig(),
+	}
 	if err := btconfig.LoadYAML(*path, cfg); err != nil {
 		panic(fmt.Sprintf("load config %s: %v", *path, err))
+	}
+	if err := cfg.RpcBreaker.Validate(); err != nil {
+		panic(fmt.Sprintf("invalid rpcBreaker config: %v", err))
 	}
 	if err := btconfig.LoadYAML(*redisPath, &cfg.Redis); err != nil {
 		panic(fmt.Sprintf("load redis config %s: %v", *redisPath, err))

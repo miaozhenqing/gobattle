@@ -20,3 +20,10 @@ sessionTTL: 90s
 reconcileInterval: 20s
 callTimeout: 30000000s
 rpcMaxPacketSize: 65536
+rpcBreaker:
+  enable: true
+  window: 10s
+  minRequests: 20
+  failureRate: 0.5
+  consecutiveFailures: 5
+  cooldownDuration: 5s

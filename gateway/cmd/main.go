@@ -64,6 +64,7 @@ func main() {
 		MaxPacketSize: cfg.RpcMaxPacketSize,
 		CallTimeout:   cfg.CallTimeout.Duration(),
 		Codec:         btrouter.JSONCodec{},
+		BreakerConfig: cfg.RpcBreaker,
 		OnPush:        pushService.OnBackendPush,
 	}, registry)
 

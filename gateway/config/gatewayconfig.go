@@ -5,6 +5,7 @@ import (
 	"fmt"
 	commonredis "gobattle/common/redis"
 	"gobattle/framework/btconfig"
+	"gobattle/framework/btrpc"
 	"os"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ type GatewayConfig struct {
 	ReconcileInterval btconfig.Duration     `yaml:"reconcileInterval"`
 	CallTimeout       btconfig.Duration     `yaml:"callTimeout"`
 	RpcMaxPacketSize  int                   `yaml:"rpcMaxPacketSize"`
+	RpcBreaker        btrpc.BreakerConfig   `yaml:"rpcBreaker"`
 }
 
 func Load() {
@@ -38,9 +40,13 @@ func Load() {
 		RpcMaxPacketSize:  65536,
 		SessionTTL:        btconfig.Duration(90 * time.Second),
 		ReconcileInterval: btconfig.Duration(20 * time.Second),
+		RpcBreaker:        btrpc.DefaultBreakerConfig(),
 	}
 	if err := btconfig.LoadYAML(*path, cfg); err != nil {
 		panic(fmt.Sprintf("load config %s: %v", *path, err))
+	}
+	if err := cfg.RpcBreaker.Validate(); err != nil {
+		panic(fmt.Sprintf("invalid rpcBreaker config: %v", err))
 	}
 	if err := btconfig.LoadYAML(*redisPath, &cfg.Redis); err != nil {
 		panic(fmt.Sprintf("load redis config %s: %v", *redisPath, err))

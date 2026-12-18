@@ -8,6 +8,7 @@ import (
 	"gobattle/framework/btlog"
 	"gobattle/framework/btnet"
 	"gobattle/framework/btrouter"
+	"gobattle/framework/bttrace"
 	"reflect"
 	"runtime/debug"
 	"sync"
@@ -123,19 +124,20 @@ func (s *Server) OnRead(ctx *btnet.HandlerContext, msg any) {
 		return
 	}
 	conn := ctx.GetConnection()
+	requestCtx := bttrace.With(conn.Context(), p.TraceId)
 	if p.Type != btnet.MessageRequest {
-		btlog.Ins().Warn("rpcUnexpectedPacket", "connId", conn.GetId(), "type", p.Type)
+		btlog.Ctx(requestCtx).Warn("rpcUnexpectedPacket", "connId", conn.GetId(), "type", p.Type)
 		return
 	}
 	m := s.methods[p.Method]
 	if m == nil {
-		btlog.Ins().Warn("rpcMethodNotFound", "connId", conn.GetId(), "rpcMethod", p.Method, "seq", p.Seq)
-		s.sendResponse(conn, p, nil, btrouter.CodeUnimplemented)
+		btlog.Ctx(requestCtx).Warn("rpcMethodNotFound", "connId", conn.GetId(), "rpcMethod", p.Method, "seq", p.Seq)
+		s.sendResponse(requestCtx, conn, p, nil, btrouter.CodeUnimplemented)
 		return
 	}
 	if _, bound := peerKey.Get(conn); !bound && !m.allowUnbound {
-		btlog.Ins().Warn("rpcPeerNotBound", "connId", conn.GetId(), "rpcMethod", p.Method, "seq", p.Seq)
-		s.sendResponse(conn, p, nil, btrouter.CodeUnauthenticated)
+		btlog.Ctx(requestCtx).Warn("rpcPeerNotBound", "connId", conn.GetId(), "rpcMethod", p.Method, "seq", p.Seq)
+		s.sendResponse(requestCtx, conn, p, nil, btrouter.CodeUnauthenticated)
 		return
 	}
 	key := p.UserId
@@ -168,13 +170,13 @@ func (s *Server) OnInactive(ctx *btnet.HandlerContext) {
 func (s *Server) BindPeer(ctx context.Context, peer Peer) error {
 	conn, _ := ctx.Value(rpcConnectionKey{}).(*btnet.Connection)
 	if conn == nil || peer.Type == "" || peer.Id <= 0 {
-		btlog.Ins().Warn("rpcBindPeerInvalid", "peerType", peer.Type, "peerId", peer.Id)
+		btlog.Ctx(ctx).Warn("rpcBindPeerInvalid", "peerType", peer.Type, "peerId", peer.Id)
 		return btrouter.CodeInvalidArgument
 	}
 	s.mu.Lock()
 	if bound, ok := peerKey.Get(conn); ok {
 		s.mu.Unlock()
-		btlog.Ins().Warn("rpcBindPeerAlreadyBound", "connId", conn.GetId(), "peerType", peer.Type, "peerId", peer.Id,
+		btlog.Ctx(ctx).Warn("rpcBindPeerAlreadyBound", "connId", conn.GetId(), "peerType", peer.Type, "peerId", peer.Id,
 			"boundPeerType", bound.Type, "boundPeerId", bound.Id)
 		return btrouter.CodeInvalidArgument
 	}
@@ -182,9 +184,9 @@ func (s *Server) BindPeer(ctx context.Context, peer Peer) error {
 	s.peers[peer] = conn
 	peerKey.Set(conn, peer)
 	s.mu.Unlock()
-	btlog.Ins().Info("rpcPeerBound", "connId", conn.GetId(), "peerType", peer.Type, "peerId", peer.Id)
+	btlog.Ctx(ctx).Info("rpcPeerBound", "connId", conn.GetId(), "peerType", peer.Type, "peerId", peer.Id)
 	if old != nil && old != conn {
-		btlog.Ins().Warn("rpcPeerReplaced", "peerType", peer.Type, "peerId", peer.Id, "oldConnId", old.GetId(), "newConnId", conn.GetId())
+		btlog.Ctx(ctx).Warn("rpcPeerReplaced", "peerType", peer.Type, "peerId", peer.Id, "oldConnId", old.GetId(), "newConnId", conn.GetId())
 		old.Stop()
 	}
 	return nil
@@ -205,18 +207,19 @@ func (s *Server) dispatchRequest(conn *btnet.Connection, p *Packet, m *method) {
 		PeerId:   peer.Id,
 	})
 	ctx = context.WithValue(ctx, rpcConnectionKey{}, conn)
+	ctx = bttrace.With(ctx, p.TraceId)
 	startAt := time.Now()
 	resp, err := s.callMethod(ctx, m, p.Payload)
-	btlog.Ins().Debug("rpcRequest", "connId", conn.GetId(), "rpcMethod", m.name, "seq", p.Seq, "userId", p.UserId,
+	btlog.Ctx(ctx).Debug("rpcRequest", "connId", conn.GetId(), "rpcMethod", m.name, "seq", p.Seq, "userId", p.UserId,
 		"peerType", peer.Type, "peerId", peer.Id, "req", string(p.Payload), "resp", resp, "err", err,
 		"durationMs", time.Since(startAt).Milliseconds())
-	s.sendResponse(conn, p, resp, err)
+	s.sendResponse(ctx, conn, p, resp, err)
 }
 
 func (s *Server) callMethod(ctx context.Context, m *method, payload []byte) (resp any, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			btlog.Ins().Error("rpcPanic", "rpcMethod", m.name, "userId", UserId(ctx), "panic", r, "stack", string(debug.Stack()))
+			btlog.Ctx(ctx).Error("rpcPanic", "rpcMethod", m.name, "userId", UserId(ctx), "panic", r, "stack", string(debug.Stack()))
 			resp, err = nil, btrouter.CodeInternal
 		}
 		//todo 可以在此处埋点耗时等
@@ -224,7 +227,7 @@ func (s *Server) callMethod(ctx context.Context, m *method, payload []byte) (res
 	req := reflect.New(m.reqType)
 	if len(payload) > 0 {
 		if err := s.codec.Unmarshal(payload, req.Interface()); err != nil {
-			btlog.Ins().Warn("rpcDecodeError", "rpcMethod", m.name, "err", err)
+			btlog.Ctx(ctx).Warn("rpcDecodeError", "rpcMethod", m.name, "err", err)
 			return nil, btrouter.CodeInvalidArgument
 		}
 	}
@@ -236,17 +239,17 @@ func (s *Server) callMethod(ctx context.Context, m *method, payload []byte) (res
 	return out[0].Interface(), err
 }
 
-func (s *Server) sendResponse(conn *btnet.Connection, req *Packet, resp any, err error) {
-	code := s.rpcErrorCode(req, err)
+func (s *Server) sendResponse(ctx context.Context, conn *btnet.Connection, req *Packet, resp any, err error) {
+	code := s.rpcErrorCode(ctx, req, err)
 	if req.Seq == 0 {
 		//无需回包
 		return
 	}
-	out := &Packet{Type: btnet.MessageResponse, Seq: req.Seq, Code: uint32(code)}
+	out := &Packet{Type: btnet.MessageResponse, Seq: req.Seq, Code: uint32(code), TraceId: req.TraceId}
 	if resp != nil {
 		b, err := s.codec.Marshal(resp)
 		if err != nil {
-			btlog.Ins().Error("rpcMarshalRespError", "rpcMethod", req.Method, "err", err)
+			btlog.Ctx(ctx).Error("rpcMarshalRespError", "rpcMethod", req.Method, "err", err)
 			out.Code = uint32(btrouter.CodeInternal)
 		} else {
 			out.Payload = b
@@ -255,18 +258,18 @@ func (s *Server) sendResponse(conn *btnet.Connection, req *Packet, resp any, err
 	conn.Write(out)
 }
 
-func (s *Server) rpcErrorCode(req *Packet, err error) btrouter.Code {
+func (s *Server) rpcErrorCode(ctx context.Context, req *Packet, err error) btrouter.Code {
 	if err == nil {
 		return btrouter.CodeOK
 	}
 	var code btrouter.Code
 	if errors.As(err, &code) {
 		if !errors.Is(err, error(code)) {
-			btlog.Ins().Warn("rpcCodeError", "rpcMethod", req.Method, "userId", req.UserId, "code", uint32(code), "err", err)
+			btlog.Ctx(ctx).Warn("rpcCodeError", "rpcMethod", req.Method, "userId", req.UserId, "code", uint32(code), "err", err)
 		}
 		return code
 	}
-	btlog.Ins().Error("rpcNonCodeError", "rpcMethod", req.Method, "userId", req.UserId, "err", err)
+	btlog.Ctx(ctx).Error("rpcNonCodeError", "rpcMethod", req.Method, "userId", req.UserId, "err", err)
 	return btrouter.CodeInternal
 }
 

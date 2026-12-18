@@ -5,6 +5,7 @@ import (
 	"gobattle/framework/btlog"
 	"gobattle/framework/btnet"
 	"gobattle/framework/btrouter"
+	"gobattle/framework/bttrace"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -58,6 +59,21 @@ func (c *Client) Codec() btrouter.Codec { return c.codec }
 
 // 发送请求，等待响应
 func (c *Client) sendRequestAndWait(ctx context.Context, method string, payload []byte) ([]byte, error) {
+	resp, err := c.roundTrip(ctx, method, payload)
+	if err != nil {
+		return nil, err
+	}
+	return respResult(resp)
+}
+
+func respResult(resp *Packet) ([]byte, error) {
+	if code := btrouter.Code(resp.Code); code != btrouter.CodeOK {
+		return resp.Payload, code
+	}
+	return resp.Payload, nil
+}
+
+func (c *Client) roundTrip(ctx context.Context, method string, payload []byte) (*Packet, error) {
 	seq := c.nextRequestSeq()
 	ch := make(chan *Packet, 1)
 	c.mu.Lock()
@@ -71,17 +87,23 @@ func (c *Client) sendRequestAndWait(ctx context.Context, method string, payload 
 	}()
 
 	m := GetRequestMeta(ctx)
+	traceId := bttrace.Id(ctx)
+	if traceId == 0 {
+		traceId = bttrace.New()
+		ctx = bttrace.With(ctx, traceId)
+	}
 	p := &Packet{
 		Type:    btnet.MessageRequest,
 		Seq:     seq,
 		Method:  method,
 		UserId:  m.UserId,
+		TraceId: traceId,
 		Payload: payload,
 	}
 	startAt := time.Now()
 	//向对端写数据
 	if err := c.writePacket(p); err != nil {
-		btlog.Ins().Error("rpcClientWriteError", "nodeId", c.node.NodeId, "addr", c.node.Addr, "rpcMethod", method, "seq", seq,
+		btlog.Ctx(ctx).Error("rpcClientWriteError", "nodeId", c.node.NodeId, "addr", c.node.Addr, "rpcMethod", method, "seq", seq,
 			"userId", m.UserId, "err", err)
 		return nil, btrouter.CodeUnavailable
 	}
@@ -89,18 +111,15 @@ func (c *Client) sendRequestAndWait(ctx context.Context, method string, payload 
 	select {
 	//阻塞等待对端回包（readPackets）
 	case resp := <-ch:
-		btlog.Ins().Debug("rpcCall", "nodeId", c.node.NodeId, "rpcMethod", method, "seq", seq, "userId", m.UserId,
+		btlog.Ctx(ctx).Debug("rpcCall", "nodeId", c.node.NodeId, "rpcMethod", method, "seq", seq, "userId", m.UserId,
 			"code", resp.Code, "req", string(payload), "resp", string(resp.Payload), "durationMs", time.Since(startAt).Milliseconds())
-		if code := btrouter.Code(resp.Code); code != btrouter.CodeOK {
-			return resp.Payload, code
-		}
-		return resp.Payload, nil
+		return resp, nil
 	case <-ctx.Done():
-		btlog.Ins().Warn("rpcCallCtxDone", "nodeId", c.node.NodeId, "addr", c.node.Addr, "rpcMethod", method, "seq", seq,
+		btlog.Ctx(ctx).Warn("rpcCallCtxDone", "nodeId", c.node.NodeId, "addr", c.node.Addr, "rpcMethod", method, "seq", seq,
 			"userId", m.UserId, "err", ctx.Err(), "durationMs", time.Since(startAt).Milliseconds())
 		return nil, btrouter.CodeDeadlineExceeded
 	case <-c.done:
-		btlog.Ins().Warn("rpcCallClientClosed", "nodeId", c.node.NodeId, "addr", c.node.Addr, "rpcMethod", method, "seq", seq,
+		btlog.Ctx(ctx).Warn("rpcCallClientClosed", "nodeId", c.node.NodeId, "addr", c.node.Addr, "rpcMethod", method, "seq", seq,
 			"userId", m.UserId, "durationMs", time.Since(startAt).Milliseconds())
 		return nil, btrouter.CodeUnavailable
 	}
@@ -167,7 +186,7 @@ func (c *Client) handleResponseOrPush(p *Packet) {
 		if ch != nil {
 			ch <- p
 		} else {
-			btlog.Ins().Warn("rpcClientLateResponse", "nodeId", c.node.NodeId, "seq", p.Seq, "code", p.Code)
+			btlog.Ins().Warn("rpcClientLateResponse", "traceId", bttrace.Hex(p.TraceId), "nodeId", c.node.NodeId, "seq", p.Seq, "code", p.Code)
 		}
 	case btnet.MessagePush:
 		btlog.Ins().Debug("rpcClientPushRecv", "nodeId", c.node.NodeId, "userId", p.UserId, "msgId", p.MsgId, "payload", string(p.Payload))
