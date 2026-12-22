@@ -70,11 +70,15 @@ func (a *app) onStop(fn func(ctx context.Context)) {
 
 func (a *app) run() {
 	cfg := a.cfg
-	health, err := bthealth.Start()
-	if err != nil {
-		panic(err)
+	var health *bthealth.Server
+	if cfg.HealthEnable {
+		var err error
+		health, err = bthealth.Start()
+		if err != nil {
+			panic(err)
+		}
+		defer health.Close()
 	}
-	defer health.Close()
 	if err := a.rpcServer.Start(); err != nil {
 		panic(err)
 	}
@@ -85,12 +89,16 @@ func (a *app) run() {
 	}
 	btlog.Ins().Info("backendStarted", "role", cfg.Role, "nodeId", cfg.NodeId, "addr", node.Addr,
 		"dsEnable", cfg.DsEnable)
-	health.MarkHealthy()
+	if health != nil {
+		health.MarkHealthy()
+	}
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	<-sigCtx.Done()
-	health.MarkUnhealthy()
+	if health != nil {
+		health.MarkUnhealthy()
+	}
 	btlog.Ins().Info("backendStopping", "role", cfg.Role, "nodeId", cfg.NodeId)
 
 	// 先从zk移除节点，避免还有流量

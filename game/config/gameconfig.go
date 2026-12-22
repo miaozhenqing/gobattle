@@ -27,6 +27,7 @@ type GameConfig struct {
 	Rpc              RpcConfig             `yaml:"rpc"`
 	CallTimeout      btconfig.Duration     `yaml:"callTimeout"`
 	RpcMaxPacketSize int                   `yaml:"rpcMaxPacketSize"`
+	HealthEnable     bool                  `yaml:"healthEnable"`
 	RpcBreaker       btrpc.BreakerConfig   `yaml:"rpcBreaker"`
 	DsEnable         bool                  `yaml:"dsEnable"`
 	DsServer         btconfig.ServerConfig `yaml:"dsServer"`

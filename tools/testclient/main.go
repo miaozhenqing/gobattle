@@ -46,8 +46,8 @@ type testRunner struct {
 }
 
 func main() {
-	//addrTest := "127.0.0.1:9528"
-	addrTest := "127.0.0.1:30528"
+	addrTest := "127.0.0.1:9528"
+	//addrTest := "127.0.0.1:30528"
 	addr := flag.String("addr", addrTest, "gateway addr")
 	username := flag.String("username", "test", "login username prefix")
 	httpAddr := flag.String("httpAddr", "127.0.0.1:18080", "test control HTTP addr")

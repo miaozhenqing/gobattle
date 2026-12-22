@@ -25,6 +25,7 @@ type GatewayConfig struct {
 	ReconcileInterval btconfig.Duration     `yaml:"reconcileInterval"`
 	CallTimeout       btconfig.Duration     `yaml:"callTimeout"`
 	RpcMaxPacketSize  int                   `yaml:"rpcMaxPacketSize"`
+	HealthEnable      bool                  `yaml:"healthEnable"`
 	RpcBreaker        btrpc.BreakerConfig   `yaml:"rpcBreaker"`
 }
 

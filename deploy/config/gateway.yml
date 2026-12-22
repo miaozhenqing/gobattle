@@ -20,6 +20,7 @@ sessionTTL: 90s
 reconcileInterval: 20s
 callTimeout: 30000000s
 rpcMaxPacketSize: 65536
+healthEnable: true
 rpcBreaker:
   enable: true
   window: 10s
