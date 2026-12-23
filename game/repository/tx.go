@@ -6,11 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"gobattle/framework/btlog"
+	"time"
 )
 
 type txKey struct{}
 
 var errRollbackOnly = errors.New("tx rollback only")
+
+func TransactWithTimeout[T any](ctx context.Context, db *DB, timeout time.Duration, fn func(ctx context.Context, store *TxStore) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return Transact(ctx, db, fn)
+}
 
 func Transact[T any](ctx context.Context, db *DB, fn func(ctx context.Context, store *TxStore) (T, error)) (res T, err error) {
 	// 如果当前处于事务中，则直接执行

@@ -32,7 +32,7 @@ func (s *UserService) Login(ctx context.Context, username string) (*domain.UserL
 		res, err = s.login(ctx, username)
 	}
 	if err != nil {
-		return nil, dbFailed(err, "login username:%s", username)
+		return nil, err
 	}
 	return res, nil
 }

@@ -40,9 +40,7 @@ func NewItemService(db *repository.DB, pushService *PushService, idNode *snowfla
 
 // 仓库道具列表
 func (s *ItemService) List(ctx context.Context, userId int64) ([]*domain.Item, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.queryTimeout)
-	defer cancel()
-	items, err := repository.Transact(ctx, s.db, func(ctx context.Context, store *repository.TxStore) ([]*domain.Item, error) {
+	items, err := repository.TransactWithTimeout(ctx, s.db, s.queryTimeout, func(ctx context.Context, store *repository.TxStore) ([]*domain.Item, error) {
 		if err := s.faultService.BeforeItemList(ctx, store); err != nil {
 			return nil, err
 		}
@@ -60,7 +58,7 @@ func (s *ItemService) List(ctx context.Context, userId int64) ([]*domain.Item, e
 		return items, nil
 	})
 	if err != nil {
-		return nil, dbFailed(err, "list item userId:%d", userId)
+		return nil, err
 	}
 	return items, nil
 }
@@ -87,9 +85,7 @@ func (s *ItemService) change(ctx context.Context, userId int64, costs []domain.I
 	if ops.empty() {
 		return res, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.queryTimeout)
-	defer cancel()
-	res, err = repository.Transact(ctx, s.db, func(ctx context.Context, store *repository.TxStore) (*domain.ItemChanges, error) {
+	res, err = repository.TransactWithTimeout(ctx, s.db, s.queryTimeout, func(ctx context.Context, store *repository.TxStore) (*domain.ItemChanges, error) {
 		res, err := s.doUpdateItem(ctx, store, res, ops)
 		if err != nil {
 			return nil, err
@@ -98,7 +94,7 @@ func (s *ItemService) change(ctx context.Context, userId int64, costs []domain.I
 		return res, nil
 	})
 	if err != nil {
-		return nil, txFailed(err, "change item userId:%d reason:%d", userId, reason)
+		return nil, err
 	}
 	return res, nil
 }

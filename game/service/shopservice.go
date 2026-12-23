@@ -38,9 +38,7 @@ func (s *ShopService) Buy(ctx context.Context, userId int64, shopId int) (*domai
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, s.queryTimeout)
-	defer cancel()
-	res, err := repository.Transact(ctx, s.db, func(ctx context.Context, store *repository.TxStore) (*domain.ShopPurchase, error) {
+	res, err := repository.TransactWithTimeout(ctx, s.db, s.queryTimeout, func(ctx context.Context, store *repository.TxStore) (*domain.ShopPurchase, error) {
 		if err := lockUser(ctx, store, userId); err != nil {
 			return nil, err
 		}
@@ -72,7 +70,7 @@ func (s *ShopService) Buy(ctx context.Context, userId int64, shopId int) (*domai
 		return &domain.ShopPurchase{Shop: shop}, nil
 	})
 	if err != nil {
-		return nil, txFailed(err, "buy shop userId:%d shopId:%d", userId, shopId)
+		return nil, err
 	}
 	return res, nil
 }
