@@ -92,7 +92,7 @@ func (b *breaker) Allow(now time.Time) (allowed bool, probe bool) {
 	defer b.mu.Unlock()
 	switch b.state {
 	case stateClosed:
-		return true, true
+		return true, false
 	case stateOpen:
 		if now.Sub(b.openedTime) < b.cfg.CooldownDuration.Duration() {
 			//冷却中
@@ -115,6 +115,7 @@ func (b *breaker) setState(s breakerState, now time.Time) {
 		return
 	}
 	from := b.state
+	b.state = s
 	switch s {
 	case stateOpen:
 		b.openedTime = now

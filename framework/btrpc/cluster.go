@@ -229,8 +229,8 @@ func (c *Cluster) Invoke(ctx context.Context, method string, payload []byte) ([]
 }
 
 func handleCallResult(ctx context.Context, err error) callResult {
-	if err != nil {
-		return callResultSuccess //响应成功就行
+	if err == nil {
+		return callResultSuccess //拿到了对端响应，业务 code 不影响熔断
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return callResultIgnore
@@ -238,7 +238,6 @@ func handleCallResult(ctx context.Context, err error) callResult {
 	return callResultFailure
 }
 
-// todo balancer可能轮训可能一致性hash，当前设计需要优化
 func (c *Cluster) pickClient(ctx context.Context, method string) (*Client, *breaker, bool, error) {
 	n := len(c.balancer.All(ctx))
 	if n == 0 {
@@ -246,23 +245,34 @@ func (c *Cluster) pickClient(ctx context.Context, method string) (*Client, *brea
 			"rpcMethod", method, "userId", UserId(ctx))
 		return nil, nil, false, btrouter.CodeUnavailable
 	}
+	excluded := make(map[int64]struct{}, n)
 	now := time.Now()
 	for range n {
-		node, ok := c.balancer.Pick(ctx)
+		node, ok := c.balancer.Pick(ctx, excluded)
 		if !ok {
 			break
 		}
 		client, brk, ok := c.getNodeClient(node.NodeId)
-		if !ok || node.Addr != client.node.Addr {
+		if !ok || client == nil || node.Addr != client.node.Addr {
+			excluded[node.NodeId] = struct{}{}
 			btlog.Ins().Warn("rpcClusterNodeClientMissing", "group", c.group, "nodeId", node.NodeId, "addr", node.Addr)
+			if !c.balancer.AllowFailover() {
+				break
+			}
 			continue
 		}
-		if brk == nil {
-			return client, nil, false, nil // 未开启熔断
-		}
-		if allowed, probe := brk.Allow(now); allowed {
+		if brk != nil {
+			allowed, probe := brk.Allow(now)
+			if !allowed {
+				excluded[node.NodeId] = struct{}{}
+				if !c.balancer.AllowFailover() {
+					break
+				}
+				continue
+			}
 			return client, brk, probe, nil
 		}
+		return client, nil, false, nil
 	}
 	btlog.Ins().Warn("rpcClusterBreakerRejected", "traceId", bttrace.Str(ctx), "group", c.group,
 		"rpcMethod", method, "userId", UserId(ctx), "nodeSize", n)

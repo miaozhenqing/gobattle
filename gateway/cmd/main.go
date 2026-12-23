@@ -69,7 +69,7 @@ func main() {
 	}, registry)
 
 	logicCluster := clusters.MustGet(api.GroupLogic, btrpc.RoundRobin())
-	matchCluster := clusters.MustGet(api.GroupMatch, btrpc.RoundRobin())
+	matchCluster := clusters.MustGet(api.GroupMatch, btrpc.ConsistentHash())
 	matchApi := api.NewMatchApiClient(matchCluster)
 	sessionMgr.OnUnbind(module.NewMatchDisconnectHandler(matchApi).OnUnbind)
 
